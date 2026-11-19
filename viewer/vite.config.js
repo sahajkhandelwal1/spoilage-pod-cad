@@ -26,8 +26,23 @@ function saveStills() {
   };
 }
 
+// The built site needs only the model and its part data, not the stills or STEP files in ../out.
+function copyModel() {
+  return {
+    name: 'copy-model',
+    apply: 'build',
+    closeBundle() {
+      for (const f of ['pod.glb', 'parts.json']) {
+        const src = path.join(out, f);
+        if (!fs.existsSync(src)) throw new Error(`${f} is missing from out/. Run: uv run python -m pod.export`);
+        fs.copyFileSync(src, path.resolve(__dirname, 'dist', f));
+      }
+    },
+  };
+}
+
 export default defineConfig({
   publicDir: out,
-  plugins: [saveStills()],
-  build: { outDir: 'dist', chunkSizeWarningLimit: 2000 },
+  plugins: [saveStills(), copyModel()],
+  build: { outDir: 'dist', chunkSizeWarningLimit: 2000, copyPublicDir: false },
 });

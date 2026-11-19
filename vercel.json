@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install --prefix viewer",
+  "buildCommand": "npm run build --prefix viewer",
+  "outputDirectory": "viewer/dist",
+  "headers": [
+    {
+      "source": "/pod.glb",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }]
+    }
+  ]
+}

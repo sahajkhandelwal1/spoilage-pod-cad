@@ -1,0 +1,13 @@
+# What Vercel uploads. The site needs the viewer source plus out/pod.glb and out/parts.json.
+.venv
+__pycache__
+node_modules
+viewer/dist
+pod
+out/renders
+out/*.step
+out/BOM.md
+out/bom.csv
+uv.lock
+pyproject.toml
+.claude

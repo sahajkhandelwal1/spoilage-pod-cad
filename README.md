@@ -51,6 +51,19 @@ Then open http://localhost:5173. Drag to orbit, scroll to zoom.
 To regenerate every still into `out/renders/`, open http://localhost:5173/?render=all with the dev
 server running. Use `?render=hero,exploded` to redo only some.
 
+## Hosted viewer
+
+The viewer is deployed on Vercel at https://spoilage-pod-cad.vercel.app. To publish an updated model,
+re-run the export and then deploy from this folder:
+
+```bash
+vercel deploy --prod
+```
+
+`.vercelignore` controls what is uploaded: the viewer source plus `out/pod.glb` and `out/parts.json`.
+The Vercel project is not connected to GitHub on purpose, because `pod.glb` is git-ignored and a
+build from the repository alone would fail.
+
 ## Rebuilding the model
 
 Needs [uv](https://docs.astral.sh/uv/). The first run installs Python 3.12 and build123d.
