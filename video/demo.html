@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Spoilage sensing pod: explainer</title>
+<!--
+  Built with the explainer-default motion-graphics skill.
+  Brief: 16:9, 30 s, no on-screen text, silent. The real 3D model plus a text-free rebuild of the
+  CAD viewer's controls (explode slider, layer rail, tier switch) being used by a cursor.
+  The page is a pure function of time: window.seek(t) sets everything for second t.
+
+  BEAT SHEET (seconds)                                                     sound
+   0.0 - 0.9   pod fades up from a soft blur on the airy canvas             none (silent brief)
+   0.9 - 3.4   hero: slow orbit, gentle push in
+   3.2 - 4.5   explode slider rises; cursor glides to the thumb
+   4.5 - 8.0   cursor drags the slider; the pod explodes; camera pulls back
+   8.0 - 9.5   hold on the full stack; slider leaves, layer rail arrives
+   9.5 - 16.3  camera pushes in to the base and rides up through every layer
+  16.3 - 17.3  pull back to the full stack; tier switch arrives
+  18.1 - 20.3  cursor clicks the switch; tier colours sweep up the stack
+  20.3 - 22.5  hold in tier colours while orbiting
+  22.5 - 24.0  click again; real materials sweep back down
+  25.0 - 27.6  cursor drags the slider back; the pod reassembles; camera pushes in
+  27.6 - 30.0  end card: the pod alone on the soft mint gradient
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #111114; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #F7F7F8; overflow: hidden; transform-origin: 0 0; }
+  #silk, #gl { position: absolute; left: 0; top: 0; }
+  #gl { width: 1920px; height: 1080px; }
+  #uiwrap { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 880px; transform: scale(1.4); }
+  .ui { position: absolute; background: #fff; border: 1px solid #E7E7EC; box-shadow: 0 10px 30px rgba(17, 17, 20, 0.07), 0 1px 2px rgba(17, 17, 20, 0.05); }
+  #slider { left: 190px; top: 846px; width: 460px; height: 68px; border-radius: 34px; }
+  #track { position: absolute; left: 76px; top: 31px; width: 308px; height: 6px; border-radius: 3px; background: #E7E7EC; }
+  #fill { position: absolute; left: 0; top: 0; height: 6px; border-radius: 3px; background: #19a974; }
+  #thumb { position: absolute; top: 19px; width: 30px; height: 30px; margin-left: -15px; border-radius: 50%; background: #fff; border: 1px solid #d9d9e0; box-shadow: 0 3px 8px rgba(17, 17, 20, 0.16); }
+  .glyph { position: absolute; top: 20px; width: 28px; height: 28px; }
+  #chip { left: 290px; top: 846px; width: 260px; height: 68px; border-radius: 34px; }
+  .dot { position: absolute; top: 25px; width: 18px; height: 18px; border-radius: 50%; }
+  #toggle { position: absolute; left: 172px; top: 19px; width: 56px; height: 30px; border-radius: 15px; background: #E7E7EC; }
+  #knob { position: absolute; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(17, 17, 20, 0.2); }
+  #rail { left: 196px; top: 318px; width: 92px; height: 300px; border-radius: 22px; }
+  .bar { position: absolute; left: 18px; height: 12px; border-radius: 6px; background: #E1E1E8; }
+  #cursor { position: absolute; left: 0; top: 0; width: 28px; height: 40px; transform-origin: 3px 3px; filter: drop-shadow(0 2px 3px rgba(17, 17, 20, 0.25)); }
+  #ripple { position: absolute; left: 0; top: 0; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 2px solid #19a974; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 46px; display: flex; gap: 12px; align-items: center; padding: 0 16px; background: #111114; color: #e9e9ee; font: 12px ui-monospace, Menlo, monospace; }
+  #controls button { background: #26262c; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+  #controls input { flex: 1; accent-color: #19a974; }
+  body.render #controls { display: none; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #8A8A94; font: 13px ui-monospace, Menlo, monospace; background: #F7F7F8; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="silk" width="2600" height="1500"></canvas>
+  <canvas id="gl" width="1920" height="1080"></canvas>
+
+  <div id="uiwrap">
+  <!-- explode slider: closed-pod glyph on the left, exploded-stack glyph on the right -->
+  <div id="slider" class="ui">
+    <svg class="glyph" style="left:28px" viewBox="0 0 28 28"><rect x="5" y="8" width="18" height="13" rx="4" fill="none" stroke="#8A8A94" stroke-width="2"/><line x1="5" y1="14" x2="23" y2="14" stroke="#19a974" stroke-width="2"/></svg>
+    <div id="track"><div id="fill"></div></div>
+    <div id="thumb"></div>
+    <svg class="glyph" style="left:404px" viewBox="0 0 28 28"><rect x="6" y="3" width="16" height="4.5" rx="2.2" fill="#8A8A94"/><rect x="6" y="11.7" width="16" height="4.5" rx="2.2" fill="#19a974"/><rect x="6" y="20.5" width="16" height="4.5" rx="2.2" fill="#8A8A94"/></svg>
+  </div>
+
+  <!-- tier switch: three tier colours and a toggle -->
+  <div id="chip" class="ui">
+    <div class="dot" id="d0" style="left:34px"></div><div class="dot" id="d1" style="left:66px"></div><div class="dot" id="d2" style="left:98px"></div>
+    <div id="toggle"><div id="knob"></div></div>
+  </div>
+
+  <!-- layer rail: one bar per layer, the one in view lights up -->
+  <div id="rail" class="ui"></div>
+
+  </div>
+  <div id="ripple"></div>
+  <svg id="cursor" viewBox="0 0 28 40"><path d="M3 3 L3 30 L10.2 23.6 L15.2 35.2 L19.6 33.3 L14.7 21.9 L24 21.2 Z" fill="#111114" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+</div>
+<div id="controls"><button id="pp">Play</button><input id="scrub" type="range" min="0" max="30" step="0.01" value="0" /><span id="clock">0.00 s</span></div>
+<div id="loading">Loading model&hellip;</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const W = 1920, H = 1080, DURATION = 30;
+const RENDER = new URLSearchParams(location.search).has('render');
+if (RENDER) document.body.classList.add('render');
+const $ = (s) => document.querySelector(s);
+
+// ---- helpers from the skill -------------------------------------------------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => (x = clamp(x), x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const lerp = (a, b, k) => a + (b - a) * k;
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+function spring(t, w = 14, z = 0.82) {
+  if (t <= 0) return 0;
+  if (z >= 1) return 1 - Math.exp(-w * t) * (1 + w * t);
+  const wd = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + (z * w / wd) * Math.sin(wd * t));
+}
+const kf = keys => t => { if (t <= keys[0][0]) return keys[0][1]; for (let i = 1; i < keys.length; i++) { const [a, va] = keys[i - 1], [b, vb, e = ease] = keys[i]; if (t <= b) return lerp(va, vb, e((t - a) / (b - a))); } return keys[keys.length - 1][1]; };
+const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+const linear = x => clamp(x);
+
+// ---- timeline ---------------------------------------------------------------
+const T = { grab: 4.5, open: 8.0, rideIn: 9.5, rideUp: 10.8, rideEnd: 16.3, tierOn: 18.1, tierFull: 20.3, tierOff: 22.5, tierGone: 24.0, grab2: 25.0, shut: 27.6 };
+const EXPLODE = kf([[T.grab, 0], [T.open, 1], [T.grab2, 1], [T.shut, 0]]);
+const SWEEP = kf([[T.tierOn, -40], [T.tierFull, 600], [T.tierOff, 600], [T.tierGone, -40]]);      // tier colour front, in exploded mm
+// camera: one continuous slow orbit; distance and height keyed to the action
+const AZ = t => 26 + t * 4.6;
+const EL = kf([[0, 21], [T.grab, 20], [T.open, 13], [T.rideIn, 13], [T.rideUp, 20], [T.rideEnd, 24], [17.3, 13], [T.grab2, 13], [T.shut, 20], [30, 21]]);
+const DIST = kf([[0, 560], [3.4, 450], [T.grab, 450], [T.open - 1.0, 1680], [T.rideIn, 1680], [T.rideUp, 600], [T.rideEnd, 600], [17.3, 1680], [T.grab2 + 1.0, 1680], [T.shut + 0.2, 450], [30, 418]]);
+const TZ = kf([[0, 38], [T.grab, 38], [T.open - 1.0, 268], [T.rideIn, 268], [T.rideUp, 26], [T.rideEnd, 474, linear], [17.3, 268], [T.grab2 + 1.0, 268], [T.shut + 0.2, 38]]);
+const SHIFT = kf([[2.8, 0], [4.4, 300], [26.6, 300], [28.4, 0]]);                                   // slides the model right to make room for the controls
+
+// ---- controls geometry (stage pixels) ---------------------------------------
+const K = 1.4;                                                    // the controls are drawn 1.4x, scaled about y = 880
+const SL = { t0: (190 + 76) * K, t1: (190 + 76 + 308) * K, cy: 880 };
+const CH = { tx: (290 + 172 + 28) * K, cy: 880 };
+
+// ---- three.js scene ---------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
+scene.environmentIntensity = 0.36;
+const camera = new THREE.PerspectiveCamera(22, W / H, 5, 6000);
+const key = new THREE.DirectionalLight(0xffffff, 2.9);
+key.position.set(420, 900, 520); key.target.position.set(0, 268, 0);
+key.castShadow = true; key.shadow.mapSize.set(4096, 4096); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.35; key.shadow.radius = 4.5;
+Object.assign(key.shadow.camera, { left: -360, right: 360, top: 360, bottom: -360, near: 1, far: 2600 });
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.4); fill.position.set(-300, 120, 200); fill.target.position.set(0, 268, 0);
+const rim = new THREE.DirectionalLight(0xffffff, 0.9); rim.position.set(-380, 520, -480); rim.target.position.set(0, 268, 0);
+scene.add(key, key.target, fill, fill.target, rim, rim.target, new THREE.HemisphereLight(0xffffff, 0x9aa1a9, 0.32));
+const ground = new THREE.Mesh(new THREE.CircleGeometry(900, 64), new THREE.ShadowMaterial({ opacity: 0.15 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -1.15; ground.receiveShadow = true; scene.add(ground);
+
+const DECOR = /^(silk|silk_dark|ink|label|ic_mark|trace_|air)/;
+let man, insts = [], meshes = [], groupZ = {}, layers = [];
+const matLib = {}, tierLib = {};
+const col = (hex) => new THREE.Color(hex);
+
+function buildMaterials() {
+  for (const [name, m] of Object.entries(man.materials)) {
+    const tr = m.opacity < 1;
+    const mat = new THREE.MeshPhysicalMaterial({ color: col(m.color), metalness: m.metal, roughness: m.rough, transparent: tr, opacity: m.opacity,
+      depthWrite: !tr, side: tr ? THREE.DoubleSide : THREE.FrontSide, clearcoat: tr ? 0.6 : 0, clearcoatRoughness: 0.15 });
+    if (name === 'led_glow' || name === 'uvc') { mat.emissive = col(m.color); mat.emissiveIntensity = 0.7; }
+    if (name === 'diffuser') { mat.emissive = col('#2fe6a0'); mat.emissiveIntensity = 0.55; }
+    if (name === 'epaper') { mat.emissive = col('#e9e7df'); mat.emissiveIntensity = 0.25; }
+    matLib[name] = mat;
+  }
+  for (const [tier, t] of Object.entries(man.tiers)) {
+    const base = col(t.color);
+    const mk = (c, extra = {}) => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.05, roughness: 0.55, ...extra });
+    tierLib[tier] = {
+      base: mk(base), light: mk(base.clone().lerp(col('#ffffff'), 0.42), { metalness: 0.35, roughness: 0.35 }),
+      dark: mk(base.clone().lerp(col('#000000'), 0.42)),
+      clear: mk(base.clone().lerp(col('#ffffff'), 0.25), { transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }),
+    };
+  }
+}
+function tierVariant(src) {
+  if (src.opacity < 1) return 'clear';
+  if (src.metal >= 0.9) return 'light';
+  const c = col(src.color);
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.05 ? 'dark' : 'base';
+}
+
+// ---- silk background: slow diagonal light bands, drawn once -----------------
+(function drawSilk() {
+  const c = $('#silk'), g = c.getContext('2d');
+  g.fillStyle = '#F7F7F8'; g.fillRect(0, 0, c.width, c.height);
+  let s = 12345; const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+  g.save(); g.translate(c.width / 2, c.height / 2); g.rotate(-0.42); g.translate(-c.width, -c.height);
+  for (let i = 0; i < 26; i++) {
+    const x = i * 210 + rnd() * 70, w = 150 + rnd() * 240;
+    const gr = g.createLinearGradient(x, 0, x + w, 0);
+    const tint = i % 3 === 0 ? '127,217,182' : i % 3 === 1 ? '255,255,255' : '170,232,208';
+    gr.addColorStop(0, `rgba(${tint},0)`); gr.addColorStop(0.5, `rgba(${tint},${0.22 + rnd() * 0.2})`); gr.addColorStop(1, `rgba(${tint},0)`);
+    g.fillStyle = gr; g.fillRect(x, 0, w, c.height * 3);
+  }
+  g.restore();
+})();
+
+// ---- layer rail --------------------------------------------------------------
+function buildRail() {
+  const rail = $('#rail'); rail.innerHTML = '';
+  layers.forEach((L, i) => {
+    const b = document.createElement('div'); b.className = 'bar';
+    b.style.top = `${300 - 26 - i * 23 - 12}px`; rail.appendChild(b); L.el = b;
+  });
+  ['#d0', '#d1', '#d2'].forEach((id, i) => { $(id).dataset.c = Object.values(man.tiers)[i].color; });
+}
+
+// ---- the frame ---------------------------------------------------------------
+const cursorAt = (t) => {
+  const thumb = lerp(SL.t0, SL.t1, EXPLODE(t));
+  if (t < T.grab) { const k = ease(seg(t, 3.4, 4.3)); return [lerp(1480, SL.t0, k), lerp(1010, SL.cy, k) + Math.sin(Math.PI * k) * -46]; }
+  if (t <= T.open) return [thumb, SL.cy];
+  if (t < 12) { const k = ease(seg(t, T.open + 0.15, 8.9)); return [lerp(SL.t1, SL.t1 + 70, k), lerp(SL.cy, SL.cy + 84, k)]; }
+  if (t < T.tierGone - 0.2) {
+    const k = ease(seg(t, 17.0, 17.95)), out = ease(seg(t, 23.0, 23.6));
+    return [lerp(1220, CH.tx, k) + out * 130, lerp(1000, CH.cy, k) + Math.sin(Math.PI * k) * -40 + out * 96];
+  }
+  if (t < T.grab2) { const k = ease(seg(t, 24.2, 24.9)); return [lerp(SL.t1 + 170, SL.t1, k), lerp(SL.cy + 120, SL.cy, k) + Math.sin(Math.PI * k) * -30]; }
+  if (t <= T.shut) return [thumb, SL.cy];
+  const k = ease(seg(t, T.shut + 0.15, 28.3)); return [lerp(SL.t0, SL.t0 + 60, k), lerp(SL.cy, SL.cy + 90, k)];
+};
+const pressAmount = (t) => Math.max(
+  seg(t, T.grab - 0.12, T.grab) * (1 - seg(t, T.open, T.open + 0.14)),
+  seg(t, T.grab2 - 0.12, T.grab2) * (1 - seg(t, T.shut, T.shut + 0.14)),
+  seg(t, T.tierOn - 0.1, T.tierOn) * (1 - seg(t, T.tierOn + 0.06, T.tierOn + 0.2)),
+  seg(t, T.tierOff - 0.1, T.tierOff) * (1 - seg(t, T.tierOff + 0.06, T.tierOff + 0.2)));
+const CLICKS = [[T.grab, 'slider'], [T.open, 'slider'], [T.tierOn, 'chip'], [T.tierOff, 'chip'], [T.grab2, 'slider'], [T.shut, 'slider']];
+const tmpV = new THREE.Vector3();
+
+function seek(tIn) {
+  const t = clamp(tIn, 0, DURATION);
+  const e = EXPLODE(t), f1 = smooth(0, 0.7, e), f2 = smooth(0.35, 1, e), sweep = SWEEP(t);
+
+  // model: explode offsets and the tier-colour front
+  for (const inst of insts) {
+    inst.node.position.set(inst.base.x + inst.lift[0] * f2, inst.base.y + inst.lift[1] * f2, inst.base.z + inst.lift[2] * f2 + groupZ[inst.group] * f1);
+  }
+  for (const m of meshes) {
+    const u = m.userData, tiered = u.zc < sweep;
+    const mat = tiered ? tierLib[u.tier][u.variant] : matLib[u.mat];
+    if (m.material !== mat) { m.material = mat; m.castShadow = !(mat.transparent && mat.opacity < 0.5) && !u.decor; }
+  }
+  ground.scale.setScalar(lerp(1, 0.085, smooth(0.04, 0.2, e)));
+
+  // camera
+  const az = THREE.MathUtils.degToRad(AZ(t)), el = THREE.MathUtils.degToRad(EL(t)), d = DIST(t), tz = TZ(t);
+  camera.position.set(Math.sin(az) * Math.cos(el) * d, tz + Math.sin(el) * d, Math.cos(az) * Math.cos(el) * d);
+  camera.lookAt(tmpV.set(0, tz, 0));
+  camera.near = Math.max(5, d - 760); camera.far = d + 1600;
+  camera.setViewOffset(W, H, -SHIFT(t), 0, W, H);
+  const ka = az + 0.62, ra = az + 3.5, fa = az - 1.15;
+  key.position.set(Math.sin(ka) * 640, 268 + 900, Math.cos(ka) * 640);
+  rim.position.set(Math.sin(ra) * 600, 268 + 420, Math.cos(ra) * 600);
+  fill.position.set(Math.sin(fa) * 500, 268 + 60, Math.cos(fa) * 500);
+  renderer.render(scene, camera);
+
+  // fade up from a soft blur, and the silk bands
+  const gl = $('#gl'), inK = seg(t, 0, 0.9);
+  gl.style.opacity = ease(inK);
+  gl.style.filter = inK < 1 ? `blur(${lerp(16, 0, ease(inK)).toFixed(2)}px)` : 'none';
+  const silk = $('#silk');
+  silk.style.opacity = kf([[0, 0.75], [2.6, 0.2], [26.4, 0.2], [29, 0.8]])(t);
+  silk.style.transform = `translate(${-340 + t * 9}px, ${-210 + t * 3}px)`;
+
+  // controls
+  const show = (a, b, c, dd) => ease(seg(t, a, b)) * (1 - ease(seg(t, c, dd)));
+  const sOp = show(3.2, 3.7, 9.0, 9.5) + show(24.0, 24.4, 27.9, 28.4);
+  const slider = $('#slider');
+  slider.style.opacity = sOp; slider.style.transform = `translateY(${lerp(16, 0, sOp)}px)`;
+  $('#thumb').style.left = `${76 + 308 * e}px`;
+  $('#fill').style.width = `${308 * e}px`;
+  const held = Math.max(seg(t, T.grab - 0.1, T.grab) * (1 - seg(t, T.open, T.open + 0.15)), seg(t, T.grab2 - 0.1, T.grab2) * (1 - seg(t, T.shut, T.shut + 0.15)));
+  $('#thumb').style.transform = `scale(${1 + 0.16 * held})`;
+  $('#thumb').style.borderColor = held > 0.5 ? '#19a974' : '#d9d9e0';
+
+  const cOp = show(16.9, 17.4, 23.6, 24.0);
+  const chip = $('#chip'); chip.style.opacity = cOp; chip.style.transform = `translateY(${lerp(16, 0, cOp)}px)`;
+  const on = spring(t - T.tierOn, 16, 1) - spring(t - T.tierOff, 16, 1);
+  $('#knob').style.left = `${3 + 26 * on}px`;
+  $('#toggle').style.background = `rgb(${Math.round(lerp(231, 25, on))},${Math.round(lerp(231, 169, on))},${Math.round(lerp(236, 116, on))})`;
+  ['#d0', '#d1', '#d2'].forEach((id, i) => {
+    const k = clamp(on * 3 - i * 0.6);
+    const c = col('#D5D5DD').lerp(col($(id).dataset.c), ease(k));
+    $(id).style.background = `#${c.getHexString()}`; $(id).style.transform = `scale(${1 + 0.18 * Math.sin(Math.PI * clamp(k))})`;
+  });
+
+  const rOp = show(9.2, 9.7, 16.5, 17.0);
+  const rail = $('#rail'); rail.style.opacity = rOp; rail.style.transform = `translateX(${lerp(-16, 0, rOp)}px)`;
+  for (const L of layers) {
+    const k = clamp(1 - Math.abs(tz - L.z) / 34);
+    const kk = ease(k);
+    L.el.style.width = `${lerp(36, 56, kk)}px`;
+    const c = col('#E1E1E8').lerp(col('#19a974'), kk);
+    L.el.style.background = `#${c.getHexString()}`;
+  }
+
+  // cursor, press dip and click ripple
+  const [cx, cy] = cursorAt(t);
+  const curOp = show(3.4, 3.8, 8.7, 9.1) + show(17.0, 17.3, 23.3, 23.7) + show(24.2, 24.5, 28.0, 28.4);
+  const cur = $('#cursor'); cur.style.opacity = clamp(curOp);
+  cur.style.transform = `translate(${cx - 3}px, ${cy - 3}px) scale(${1 - 0.12 * pressAmount(t)})`;
+  const rip = $('#ripple'); let rOpacity = 0;
+  for (const [ct] of CLICKS) {
+    const k = seg(t, ct, ct + 0.5);
+    if (k > 0 && k < 1) { const [rx, ry] = cursorAt(ct); rip.style.transform = `translate(${rx}px, ${ry}px) scale(${lerp(0.25, 1.15, 1 - Math.pow(1 - k, 3))})`; rOpacity = (1 - k) * 0.55; }
+  }
+  rip.style.opacity = rOpacity;
+}
+
+// ---- load -------------------------------------------------------------------
+async function boot() {
+  const [m, gltf] = await Promise.all([fetch('../out/parts.json').then(r => r.json()), new GLTFLoader().loadAsync('../out/pod.glb')]);
+  man = m;
+  for (const g of man.groups) groupZ[g.key] = g.z;
+  buildMaterials();
+  gltf.scene.scale.setScalar(1000); scene.add(gltf.scene);
+  const byName = new Map(); gltf.scene.traverse(o => { if (o.name) byName.set(o.name, o); });
+  const instBy = new Map();
+  for (const i of man.instances) {
+    const node = byName.get(i.uid); if (!node) continue;
+    const inst = { ...i, node, base: node.position.clone(), zc: i.center[2] + i.lift[2] + groupZ[i.group] };
+    insts.push(inst); instBy.set(i.uid, inst);
+  }
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const nm = o.name || ''; if (!nm.includes('|')) { o.visible = false; return; }
+    let [uid, mat] = nm.split('|'); if (!man.materials[mat]) mat = mat.replace(/_\d+$/, '');
+    const inst = instBy.get(uid); if (!inst || !man.materials[mat]) { o.visible = false; return; }
+    const type = man.types[inst.pid], decor = DECOR.test(mat);
+    o.userData = { mat, zc: inst.zc, tier: type.tier, variant: tierVariant(man.materials[mat]), decor };
+    o.material = matLib[mat]; o.castShadow = !(matLib[mat].transparent && matLib[mat].opacity < 0.5) && !decor; o.receiveShadow = !matLib[mat].transparent;
+    meshes.push(o);
+  });
+  // one rail bar per layer, at its height in the exploded stack
+  for (const g of man.groups) {
+    const mine = insts.filter(i => i.group === g.key); if (!mine.length) continue;
+    layers.push({ key: g.key, z: mine.reduce((s, i) => s + i.zc, 0) / mine.length });
+  }
+  layers.sort((a, b) => a.z - b.z);
+  buildRail();
+
+  window.VIDEO = { w: W, h: H, duration: DURATION };
+  window.seek = seek;
+  seek(0);
+  $('#loading').style.display = 'none';
+  if (!RENDER) preview();
+}
+
+// ---- preview controls (not used when rendering) -------------------------------
+function preview() {
+  const stage = $('#stage'), scrub = $('#scrub'), pp = $('#pp'), clock = $('#clock');
+  const fit = () => { const k = Math.min(innerWidth / W, (innerHeight - 46) / H); stage.style.transform = `scale(${k})`; };
+  addEventListener('resize', fit); fit();
+  let playing = false, offset = 0, startAt = 0;
+  const now = () => (playing ? (offset + (performance.now() - startAt) / 1000) % DURATION : offset);
+  pp.onclick = () => { if (playing) { offset = now(); playing = false; } else { startAt = performance.now(); playing = true; } pp.textContent = playing ? 'Pause' : 'Play'; };
+  scrub.oninput = () => { offset = +scrub.value; startAt = performance.now(); };
+  (function loop() { const t = now(); seek(t); if (playing) scrub.value = t; clock.textContent = `${t.toFixed(2)} s`; requestAnimationFrame(loop); })();
+}
+boot().catch(err => { $('#loading').textContent = 'Failed to load: ' + err.message; console.error(err); });
+</script>
+</body>
+</html>

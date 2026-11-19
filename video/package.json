@@ -1,0 +1,11 @@
+{
+  "name": "spoilage-pod-explainer",
+  "private": true,
+  "type": "module",
+  "description": "Explainer video of the pod, built with the explainer-default motion-graphics skill",
+  "dependencies": {
+    "ffmpeg-static": "5.2.0",
+    "playwright": "1.48.2",
+    "three": "0.170.0"
+  }
+}
