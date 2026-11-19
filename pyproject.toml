@@ -1,0 +1,9 @@
+[project]
+name = "spoilage-pod-cad"
+version = "0.1.0"
+description = "Parametric concept CAD of a food-spoilage sensing pod (visual model, exploded view)"
+requires-python = ">=3.12,<3.13"
+dependencies = ["build123d>=0.9"]
+
+[tool.uv]
+package = false

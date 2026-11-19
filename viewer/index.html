@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Spoilage sensing pod: exploded concept CAD</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="gl"></canvas>
+    <canvas id="overlay"></canvas>
+
+    <header id="title">
+      <div class="kicker">Concept model &middot; Samsung Solve for Tomorrow</div>
+      <h1 id="podname">Food-spoilage sensing pod</h1>
+      <div id="stats" class="stats"></div>
+    </header>
+
+    <aside id="controls">
+      <section>
+        <h2>View</h2>
+        <div class="seg" id="mode">
+          <button data-v="real" class="on">Materials</button>
+          <button data-v="tier">Tiers</button>
+        </div>
+        <div class="toggles">
+          <label><input type="checkbox" id="t-labels" /> Callouts</label>
+          <label><input type="checkbox" id="t-xray" /> See-through shell</label>
+          <label><input type="checkbox" id="t-cut" /> Section cut</label>
+          <label><input type="checkbox" id="t-air" /> Air path</label>
+          <label><input type="checkbox" id="t-spin" /> Turntable</label>
+          <label><input type="checkbox" id="t-dark" /> Dark background</label>
+        </div>
+      </section>
+      <section>
+        <h2>Tiers</h2>
+        <ul id="legend" class="legend"></ul>
+      </section>
+      <section>
+        <h2>Layers</h2>
+        <ul id="layers" class="layers"></ul>
+      </section>
+      <section>
+        <h2>Camera</h2>
+        <div class="row">
+          <button data-cam="iso">Iso</button>
+          <button data-cam="front">Front</button>
+          <button data-cam="top">Top</button>
+          <button data-cam="under">Under</button>
+        </div>
+        <div class="row"><button id="shot">Save PNG</button></div>
+      </section>
+    </aside>
+
+    <aside id="parts">
+      <input id="search" type="search" placeholder="Search parts" aria-label="Search parts" />
+      <div id="partlist"></div>
+    </aside>
+
+    <footer id="explodebar">
+      <button id="play" aria-label="Play explode animation">Play</button>
+      <span>Assembled</span>
+      <input id="explode" type="range" min="0" max="1" step="0.001" value="0" aria-label="Explode" />
+      <span>Exploded</span>
+    </footer>
+
+    <div id="tip" hidden></div>
+    <div id="card" hidden></div>
+    <div id="loading">Loading model&hellip;</div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+node_modules/
+viewer/dist/
+
+# Large generated CAD files: rebuild with `uv run python -m pod.export`
+out/pod.glb
+out/*.step
+.DS_Store
