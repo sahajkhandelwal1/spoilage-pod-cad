@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const qs = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
@@ -26,8 +30,8 @@ const state = {
 const canvas = $('#gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;   // filmic curve keeps shading visible on white parts
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;
@@ -35,23 +39,27 @@ renderer.localClippingEnabled = true;
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
-scene.environmentIntensity = 0.85;
+scene.environmentIntensity = 0.36;
 
 const camera = new THREE.PerspectiveCamera(22, 1, 5, 6000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 
-const key = new THREE.DirectionalLight(0xffffff, 2.3);
+// three-point studio rig: shadow-casting key, soft fill, rim light from behind, plus sky/ground ambient
+const key = new THREE.DirectionalLight(0xffffff, 2.9);
 key.castShadow = true;
 key.shadow.mapSize.set(4096, 4096);
 key.shadow.bias = -0.0004;
 key.shadow.normalBias = 0.35;
-key.shadow.radius = 3.5;
+key.shadow.radius = 4.5;
 scene.add(key, key.target);
-const fill = new THREE.DirectionalLight(0xdfe8ff, 0.55);
-fill.position.set(-300, 120, -200);
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.4);
+fill.position.set(-300, 120, 200);
 scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffffff, 0.9);
+scene.add(rim, rim.target);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa1a9, 0.32));
 
 const ground = new THREE.Mesh(new THREE.CircleGeometry(900, 64), new THREE.ShadowMaterial({ opacity: 0.16 }));
 ground.rotation.x = -Math.PI / 2;
@@ -168,7 +176,8 @@ function bounds(filter = () => true) {
   return box;
 }
 
-const visibleFilter = (inst) => !state.isolate || inst.group === state.isolate;
+const hiddenPids = new Set();   // parts hidden for one story view; framing ignores them too
+const visibleFilter = (inst) => (!state.isolate || inst.group === state.isolate) && !hiddenPids.has(inst.pid);
 
 const VIEWS = { iso: [34, 17], front: [0, 6], top: [0, 89.5], under: [28, -38], hero: [30, 24], poster: [32, 13] };
 
@@ -200,6 +209,8 @@ function frame(view = 'iso', { aspect = camera.aspect, padX = 1.18, padY = 1.12,
   const r = Math.max(size.x, size.z) * 0.9 + 40;
   key.position.copy(c).add(new THREE.Vector3(r * 1.1, size.y * 0.5 + r * 1.6, r * 1.3));
   key.target.position.copy(c);
+  rim.position.copy(c).add(new THREE.Vector3(-r * 1.3, size.y * 0.4 + r * 0.9, -r * 1.5));
+  rim.target.position.copy(c);
   const sc = key.shadow.camera;
   const span = size.length() * 0.62 + 30;
   sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 1; sc.far = span * 6 + 800;
@@ -535,6 +546,183 @@ async function renderAll() {
   $('#loading').textContent = 'Stills saved to out/renders';
 }
 
+// ------------------------------------------------------------------ story background (9:16)
+// Plain white sheet of real 3D renders, no text: the exploded assembly as the main image, with the
+// assembled pod, a cutaway and two close-ups beside it. Open /?story with the dev server running.
+async function renderStoryLight() {
+  document.body.classList.add('render');
+  const W = 1080, H = 1920, S = 3;
+  const ink = document.createElement('canvas'); ink.width = W * S; ink.height = H * S;
+  const ctx = ink.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, ink.width, ink.height);
+
+  // Each view is drawn twice: the lit render, then an ambient-occlusion layer (soft contact shadows
+  // in every gap and corner) multiplied on top so small parts separate from what they sit on.
+  // Story-only colours, so the sheet reads as more colourful without changing the CAD palette.
+  // byMat recolours a material everywhere; byPid recolours one material on one part type.
+  const TINT = {
+    byMat: {
+      pcb_white: '#1b5a66',     // sensor board: deep teal instead of white
+      acrylic: '#3fb9e6',       // manifold: brighter aqua
+      tube: '#9eecd3',          // tubing: mint
+      heatsink: '#d8472a',      // cold-trap heatsink: anodised red
+      silicon: '#3f52cc',       // micro-GC chip: indigo
+      nafion: '#f5a23a',        // dryer coil: amber
+      glass: '#bfe6ff',         // cartridges: clearer blue glass
+      clear: '#cfeeff',
+    },
+    byPid: {
+      '3.11': { ec_white: '#f79a3e' },   // ammonia cell: orange
+      '3.12': { ec_white: '#f2c63a' },   // hydrogen sulfide cell: yellow
+      '3.14': { ec_white: '#4fc48b' },   // ethanol cell: green
+      '3.15': { steel: '#d9a441' },      // CO2 sensor: gold
+      '3.19': { steel: '#1fa79b' },      // trimethylamine can: teal
+      '3.16': { steel: '#e58bb5' },      // oxygen sensor: rose
+      '3.9': { steel: '#e9c46a' },       // metal-oxide array: pale gold
+      '3.30': { ic_black: '#7a4fd6' },   // flow sensor: violet
+      '3.7': { tin: '#8fb8ff' },         // blower: steel blue
+    },
+  };
+  const tintCache = new Map();
+  const tinted = (mesh) => {
+    const { pid, mat } = mesh.userData;
+    const hex = TINT.byPid[pid]?.[mat] ?? TINT.byMat[mat];
+    if (!hex || !matLib[mat]) return null;
+    const k = `${mat}|${hex}`;
+    if (!tintCache.has(k)) {
+      const m = matLib[mat].clone(); m.color = col(hex);
+      // tinted metals read as dark mirrors; soften them so the colour itself shows
+      if (TINT.byPid[pid]?.[mat] && m.metalness > 0.4) { m.metalness = 0.3; m.roughness = 0.42; }
+      tintCache.set(k, m);
+    }
+    const m = tintCache.get(k);
+    m.side = state.cut ? THREE.DoubleSide : matLib[mat].userData.side0 ?? matLib[mat].side;
+    return m;
+  };
+
+  const snap = (v) => {
+    Object.assign(state, { mode: 'real', xray: false, cut: !!v.cut, air: false, isolate: v.isolate ?? null, dark: false, selected: null, hovered: null });
+    hiddenPids.clear(); (v.hide ?? []).forEach((pid) => hiddenPids.add(pid));
+    setExplode(v.e ?? 0); applyVisibility(); applyMaterials();
+    for (const mesh of meshes) { const m = tinted(mesh); if (m) mesh.material = m; }
+    if (air) air.group.visible = false;
+    const hidden = (v.hide ?? []).flatMap((pid) => byPid.get(pid) ?? []).filter((i) => i.node);
+    hidden.forEach((i) => { i.node.visible = false; });
+    const w = Math.round(v.w * S), h = Math.round(v.h * S);
+    const tile = document.createElement('canvas'); tile.width = w; tile.height = h;
+    const tctx = tile.getContext('2d');
+    tctx.fillStyle = '#ffffff'; tctx.fillRect(0, 0, w, h);
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    VIEWS._s = [v.az, v.el];
+    frame('_s', { aspect: w / h, padX: v.pad ?? 1.1, padY: v.pad ?? 1.1, shift: v.shift ?? 0 });
+    ground.material.opacity = v.shadow ?? 0.2;
+    renderer.clippingPlanes = v.cut ? [cutPlane] : [];        // also clips the occlusion pass
+
+    // 1. lit render, on transparency
+    renderer.setClearColor(0x000000, 0);
+    renderer.render(scene, camera);
+    tctx.drawImage(renderer.domElement, 0, 0);
+    // tight bounds of the object itself (the soft ground shadow is too faint to count)
+    const probe = document.createElement('canvas'); probe.width = v.w; probe.height = v.h;
+    const pctx = probe.getContext('2d', { willReadFrequently: true });
+    pctx.drawImage(renderer.domElement, 0, 0, v.w, v.h);
+    const data = pctx.getImageData(0, 0, v.w, v.h).data;
+    let x0 = v.w, y0 = v.h, x1 = 0, y1 = 0;
+    for (let py = 0; py < v.h; py++) for (let px = 0; px < v.w; px++) {
+      if (data[(py * v.w + px) * 4 + 3] > 62) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
+    }
+    if (x0 <= 1 || y0 <= 1 || x1 >= v.w - 2 || y1 >= v.h - 2) console.warn('story view touches its tile edge', v.name);
+
+    // 2. ambient occlusion only (white = open, grey = occluded)
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(1); composer.setSize(w, h);
+    composer.addPass(new RenderPass(scene, camera));
+    const ao = new GTAOPass(scene, camera, w, h);
+    ao.output = GTAOPass.OUTPUT.Denoise;
+    ao.updateGtaoMaterial({ radius: v.aoRadius ?? 5, distanceExponent: 1.2, thickness: 1.2, distanceFallOff: 1, scale: 1.25, samples: 16 });
+    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 16 });
+    // glass, tubing and the shadow catcher must not occlude what is seen through them
+    const baseHide = ao.overrideVisibility.bind(ao), baseShow = ao.restoreVisibility.bind(ao);
+    let ghosts = [];
+    ao.overrideVisibility = () => {
+      baseHide();
+      ghosts = meshes.filter((m) => m.visible && (m.material.transparent || DECOR.test(m.userData.mat)));
+      ghosts.forEach((m) => { m.visible = false; });
+      ground.visible = false;
+    };
+    ao.restoreVisibility = () => { baseShow(); ghosts.forEach((m) => { m.visible = true; }); ground.visible = true; };
+    composer.addPass(ao);
+    composer.render();
+    tctx.globalCompositeOperation = 'multiply'; tctx.globalAlpha = v.aoMix ?? 0.9;
+    tctx.drawImage(renderer.domElement, 0, 0);
+
+    composer.dispose(); ao.dispose?.();
+    renderer.clippingPlanes = [];
+    hidden.forEach((i) => { i.node.visible = true; });
+    hiddenPids.clear();
+    return { tile, box: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 } };
+  };
+
+  // Render each view into its own tile (sizes in 1080 x 1920 units), then place every object by its
+  // measured bounds so the columns share exact edges, centre lines and gaps.
+  const hideCover = ['M.3', '3.33', '3.34', '4.2', '4.5', '4.10', '3.22'];
+  const T = {
+    exploded: snap({ name: 'exploded', w: 640, h: 1500, az: 33, el: 15, e: 1, pad: 0.92, shadow: 0.16, aoRadius: 7 }),
+    hero: snap({ name: 'hero', w: 560, h: 500, az: 30, el: 22, pad: 0.92 }),
+    cut: snap({ name: 'cut', w: 560, h: 460, az: 58, el: 14, cut: true, pad: 0.9, shadow: 0.1 }),
+    sense: snap({ name: 'sense', w: 560, h: 420, az: 26, el: 36, isolate: 'l3b', hide: hideCover, pad: 0.9 }),
+    air: snap({ name: 'air', w: 560, h: 420, az: 24, el: 34, isolate: 'l3a', hide: ['M.3'], pad: 0.9 }),
+  };
+
+  // Instagram's own UI covers about the top 230 and bottom 250 px, so content lives between these
+  const top = 256, bottom = 1660, band = bottom - top;
+  const stack = [['hero', 392], ['cut', 304], ['sense', 374], ['air', 374]];   // target object widths
+  const minGap = 40;
+  let hs = stack.map(([k, wd]) => (wd * T[k].box.h) / T[k].box.w);
+  let sum = hs.reduce((p, q) => p + q, 0);
+  if (sum + 3 * minGap > band) {                       // shrink the column evenly if it would overflow
+    const kf = (band - 3 * minGap) / sum;
+    stack.forEach((c) => { c[1] *= kf; }); hs = hs.map((v) => v * kf); sum *= kf;
+  }
+  const gap = (band - sum) / 3;
+  const exF = band / T.exploded.box.h, exW = T.exploded.box.w * exF;
+  const colW = Math.max(...stack.map((c) => c[1]));
+  const margin = (W - colW - exW) / 3;                 // equal left, middle and right spacing
+  const axis = margin + colW / 2;
+
+  ctx.imageSmoothingQuality = 'high';
+  const place = (t, f, ox, oy) => {                    // put the object's top-left corner at (ox, oy)
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(t.tile, (ox - t.box.x * f) * S, (oy - t.box.y * f) * S, (t.tile.width / S) * f * S, (t.tile.height / S) * f * S);
+    ctx.globalCompositeOperation = 'source-over';
+  };
+  place(T.exploded, exF, margin + colW + margin, top);
+  let yy = top;
+  stack.forEach(([k, wd], i) => {
+    const f = wd / T[k].box.w;
+    place(T[k], f, axis - wd / 2, yy);
+    yy += hs[i] + gap;
+  });
+
+  function compose(scale) {
+    const c = document.createElement('canvas'); c.width = W * scale; c.height = H * scale;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(ink, 0, 0, c.width, c.height);
+    return c;
+  }
+  const save = async (canvas, name) => {
+    const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+    await fetch(`/__save?name=${name}.png`, { method: 'POST', body: blob });
+  };
+  await save(compose(1), 'story-white');
+  await save(compose(2), 'story-white-2x');
+  document.title = 'STORY_DONE';
+  $('#loading').style.display = 'grid'; $('#loading').textContent = 'Story background saved to out/renders';
+}
+
 // ------------------------------------------------------------------ boot
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -611,6 +799,13 @@ async function boot() {
   $('#loading').style.display = 'none';
   window.pod = { state, frame, setExplode, select, man, insts, applyMaterials, still, shoot, get air() { return air; }, scene, camera };
   requestAnimationFrame(loop);
+  if (qs.get('story') === 'blueprint') {
+    const { renderStory } = await import('./story.js');
+    await renderStory({ renderer, scene, meshes, man, state, bounds, setExplode, applyVisibility, ground, cutPlane, DECOR,
+      get air() { return air; } });
+    return;
+  }
+  if (qs.has('story')) { await renderStoryLight(); return; }
   if (qs.has('render')) renderAll();
 }
 boot().catch((e) => { $('#loading').textContent = 'Failed to load model: ' + e.message; console.error(e); });
